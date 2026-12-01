@@ -170,7 +170,7 @@
       <div id="fiab" class="fiab hidden"></div>
       <div id="tracks"></div>
       <div class="muted" style="font-size:12.5px;margin-top:8px">
-        <b>Solo</b> : n'entendre que cette voix · <b>Muet</b> : la retirer (pour chanter à sa place) · <b>★ En avant</b> : sa voix forte, les autres en fond · Le nom de chaque voix est modifiable.
+        <b>Solo</b> : n'entendre que cette voix · <b>Muet</b> : la retirer (pour chanter à sa place) · <b>★ En avant</b> : sa voix très devant, les autres voix et l'accompagnement à peine audibles · Le nom de chaque voix est modifiable.
       </div>
     </div>
 
@@ -1042,7 +1042,7 @@ function buildTracks(){
       <button class="solo" title="N'entendre que cette voix">Solo</button>
       <button class="mute" title="Couper cette voix">Muet</button>
       <button class="me" title="Ma voix en avant, les autres en fond">★ En avant</button>
-      <input class="vol" type="range" min="0" max="1" step="0.05" value="${t.vol}" aria-label="Volume">
+      <input class="vol" type="range" min="0" max="1" step="0.01" value="${t.vol}" aria-label="Volume">
       <button class="dl" title="Télécharger cette voix seule en MP3" aria-label="Télécharger cette voix seule en MP3">⬇</button>
       <select aria-label="Son"><option value="voix">Voix</option><option value="piano">Piano</option></select>`;
     row.querySelector("select").value=t.instr;
@@ -1050,7 +1050,7 @@ function buildTracks(){
     row.querySelector(".solo").onclick=()=>{t.solo=!t.solo; refreshTracks(); restartIfPlaying();};
     row.querySelector(".mute").onclick=()=>{t.mute=!t.mute; if(t.mute) t.solo=false; refreshTracks(); restartIfPlaying();};
     row.querySelector(".dl").onclick=()=>exportAudio(i);
-    row.querySelector(".me").onclick=()=>{ S.tracks.forEach(o=>{o.solo=false;o.mute=false;o.vol=(o===t)?1:(o.accomp?0.3:0.22);}); refreshTracks(); restartIfPlaying(); };
+    row.querySelector(".me").onclick=()=>{ S.tracks.forEach(o=>{o.solo=false;o.mute=false;o.vol=(o===t)?1:(o.accomp?0.016:0.04); /* voix choisie très devant : autres voix −28 dB, accompagnement −36 dB */}); refreshTracks(); restartIfPlaying(); };
     row.querySelector(".vol").oninput=e=>{t.vol=+e.target.value;};
     row.querySelector(".vol").onchange=restartIfPlaying;
     row.querySelector("select").onchange=e=>{t.instr=e.target.value; restartIfPlaying();};
