@@ -1500,6 +1500,9 @@ const Choeur=(function(){
   // ajout automatique : appelé après chaque ouverture réussie (fichier, lecture PDF/photo, « Mes partitions »)
   async function deposer(xml, titre){
     if(!actif()||depuisBiblio||!xml) return;
+    // une lecture douteuse (beaucoup de mesures à vérifier) ne part pas chez tout le chœur
+    try{ const n=S&&S.measInfo?S.measInfo.length:0, k=S&&S.suspects?[...S.suspects.values()].filter(l=>l.some(x=>!x.acc)).length:0;
+      if(n && k>Math.max(2,0.1*n)) return; }catch(e){}
     titre=(titre||"").trim();
     if(!titre||GENERIC_TITLE.test(titre)||/^partition sans titre$/i.test(titre)) return;  // on attend un vrai titre
     if(liste.some(x=>norm(x.titre)===norm(titre))) return;
@@ -1580,7 +1583,7 @@ window.__test={get S(){return S;},openText,P,curQ,Mine};
        // PDF né numérique : lu dans le fichier même, sans reconnaissance d'image
        if(source==="exacte"){ const p=document.createElement("div"); p.className="note-exacte";
          p.style.cssText="margin-top:6px;font-size:13px;color:#2e6b3a";
-         p.textContent="📄 PDF numérique : la partition a été lue directement dans le fichier (notes, rythmes et paroles tels qu'écrits), sans reconnaissance d'image.";
+         p.textContent="📄 PDF numérique : la partition a été lue directement dans le fichier (notes"+(/<lyric\b/.test(xml)?", rythmes et paroles":" et rythmes")+" tels qu'écrits), sans reconnaissance d'image."+(/<lyric\b/.test(xml)?"":" Les paroles de ce PDF sont dessinées et n'ont pas pu être lues.");
          $("#fiab").appendChild(p); }
        Mine.save(xml, $("#title").textContent); Choeur.deposer(xml, $("#title").textContent); }
   catch(e){ msg("La partition reçue n'a pas pu être ouverte : "+(e.message||e),true); }
