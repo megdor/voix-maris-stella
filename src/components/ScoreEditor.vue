@@ -1575,13 +1575,13 @@ async function downloadMidi() {
 					(Échap : annuler).
 				</span>
 				<span v-else-if="pickHint" class="error">{{ pickHint }}</span>
-				<span v-else-if="result.summary.notes < 4" class="error">
+				<span v-else-if="result.summary.notes < 4 && result.svg.length > 0" class="error">
 					Aucune note n’a été reconnue sur cette partition. L’outil lit la notation moderne
 					(portées de 5 lignes, imprimée) : le chant grégorien en neumes carrés (portée de 4 lignes),
 					les partitions manuscrites, les grilles d’accords et les pages de texte ne sont pas lus.
 					Vérifiez aussi que la page n’est pas à l’envers, trop sombre ou floue.
 				</span>
-				<span v-else class="hint">
+				<span v-else-if="result.summary.notes >= 4" class="hint">
 					Première lecture : « 🎵 Travailler les voix » pour écouter. Pour corriger, cliquez
 					une note, une liaison, une nuance, une clé, une armure ou une mesure.
 				</span>
@@ -1998,7 +1998,7 @@ async function downloadMidi() {
 				/>
 			</div>
 		</div>
-		<p v-else class="hint">Aucune note reconnue. L’outil lit la notation moderne (portées de 5 lignes) : le grégorien en notation carrée n’est pas pris en charge. Pour une partition moderne, vérifiez à l’étape « 2 · Pages » que les pages sont nettes et lisibles.</p>
+		<p v-else class="error">Aucune note reconnue. L’outil lit la notation moderne imprimée (portées de 5 lignes) : le chant grégorien en neumes carrés (portée de 4 lignes), les partitions manuscrites, les grilles d’accords et les pages de texte ne sont pas lus. Pour une partition moderne, vérifiez à l’étape « 2 · Pages » que les pages sont à l’endroit, nettes et lisibles.</p>
 	</div>
 </template>
 
