@@ -27,7 +27,22 @@ export function shapeSymbols(raw, staves, sp) {
 		verts.some((g) => (Math.abs(g.x0 - x0) < 0.35 * sp || Math.abs(g.x0 - x1) < 0.35 * sp) && Math.min(g.y0, g.y1) < y + 0.5 * sp && Math.max(g.y0, g.y1) > y - 0.5 * sp);
 
 	// têtes : ovales d'environ 1,2 × 0,7 interligne ; une tête creuse est un ovale dans un ovale
-	const headLike = fills.filter((f) => f.curved && W(f) >= 0.95 && W(f) <= 2.2 && H(f) >= 0.4 && H(f) <= 1.1 && staffOf((f.y0 + f.y1) / 2));
+	// hors de la portée, une tête a une ligne supplémentaire ou une hampe : sinon c'est une lettre des paroles
+	// dessinée en tracés (« o », « a », « e » ont la taille d'une tête : Hallelujah Nkateko)
+	const ledgers = [
+		...raw.segs.filter((g) => Math.abs(g.y1 - g.y0) < 0.15 * sp && Math.abs(g.x1 - g.x0) >= 1.1 * sp && Math.abs(g.x1 - g.x0) <= 3.5 * sp),
+		...fills.filter((f) => !f.curved && H(f) < 0.3 && W(f) >= 1.1 && W(f) <= 3.5).map((f) => ({ x0: f.x0, x1: f.x1, y0: (f.y0 + f.y1) / 2, y1: (f.y0 + f.y1) / 2 })),
+	];
+	const placed = (f) => {
+		const y = (f.y0 + f.y1) / 2;
+		const st = staffOf(y);
+		if (!st) return false;
+		if (y >= st.top - 0.7 * st.sp && y <= st.bot + 0.7 * st.sp) return true;
+		if (stemNear(f.x0, f.x1, y)) return true;
+		return ledgers.some((g) => Math.min(g.x0, g.x1) < f.x0 + 0.3 * sp && Math.max(g.x0, g.x1) > f.x1 - 0.3 * sp && Math.abs((g.y0 + g.y1) / 2 - y) <= 0.8 * sp);
+	};
+	// (un ovale : pas plus de deux fois plus large que haut — une demi-pause aux coins arrondis l'est)
+	const headLike = fills.filter((f) => f.curved && W(f) >= 0.95 && W(f) <= 2.2 && H(f) >= 0.4 && H(f) <= 1.1 && H(f) >= 0.5 * W(f) && placed(f));
 	const inner = new Set();
 	const hollow = new Set();
 	for (const a of headLike) {
@@ -62,6 +77,36 @@ export function shapeSymbols(raw, staves, sp) {
 		}
 	}
 
+	// clés dessinées en plusieurs morceaux qui se touchent (Hallelujah Nkateko : la clé de sol en trois
+	// tracés, dont les petits passaient pour un soupir et un demi-soupir) : on les réunit d'abord
+	const touch = (a, b, t) => a.x0 <= b.x1 + t && b.x0 <= a.x1 + t && a.y0 <= b.y1 + t && b.y0 <= a.y1 + t;
+	for (const f of fills) {
+		if (f.used || !f.curved || H(f) >= 5.5) continue;
+		const st = staffOf((f.y0 + f.y1) / 2);
+		if (!st) continue;
+		const grp = [f];
+		const box = { x0: f.x0, x1: f.x1, y0: f.y0, y1: f.y1 };
+		for (let grew = true; grew; ) {
+			grew = false;
+			for (const g of fills) {
+				if (g.used || !g.curved || grp.includes(g) || !touch(box, g, 0.1 * sp)) continue;
+				grp.push(g);
+				box.x0 = Math.min(box.x0, g.x0);
+				box.x1 = Math.max(box.x1, g.x1);
+				box.y0 = Math.min(box.y0, g.y0);
+				box.y1 = Math.max(box.y1, g.y1);
+				grew = true;
+			}
+			if (grp.length > 6) break;
+		}
+		if (grp.length < 2 || grp.length > 6) continue;
+		const w = W(box);
+		const h = H(box);
+		if (h >= 5.5 && h <= 9 && w >= 1.2 && w <= 3.5 && box.y0 < st.top && box.y1 > st.bot) {
+			syms.push({ s: "clefG", x: box.x0, y: st.bot - st.sp, size, adv: box.x1 - box.x0, font: FONT });
+			for (const g of grp) g.used = true;
+		}
+	}
 	// clés : grande forme courbe (sol : plus de 5,5 interlignes ; fa : environ 3, large)
 	for (const f of fills) {
 		if (f.used || !f.curved) continue;
@@ -78,6 +123,12 @@ export function shapeSymbols(raw, staves, sp) {
 		}
 	}
 
+	// les morceaux d'une clé dessinés par-dessus son contour (Hallelujah Nkateko) ne sont pas des silences
+	const clefBoxes = fills.filter((f) => f.used && f.curved && H(f) >= 2.5 && syms.some((c) => /^clef/.test(c.s) && Math.abs(c.x - f.x0) < 0.1 * sp));
+	for (const f of fills) {
+		if (f.used) continue;
+		if (clefBoxes.some((c) => inside(f, c, 0.25 * sp))) f.used = true;
+	}
 	// crochets : forme courbe étroite et haute qui part d'un bout de hampe
 	const flags = [];
 	for (const f of fills) {
@@ -146,6 +197,19 @@ export function shapeSymbols(raw, staves, sp) {
 		syms.push({ s, x: Math.min(ax, ...vs.map((g) => g.x0)), y, size, adv: sp, font: FONT });
 	}
 
+	// dièse ou bécarre d'un seul tracé, évidé (son carré central est un autre tracé posé dedans) : un soupir
+	// n'a pas de trou (Hallelujah Nkateko : le fa# de l'armure, sur la ligne du haut en clé de fa)
+	for (const f of fills) {
+		if (f.used || !f.curved) continue;
+		const w = W(f);
+		const h = H(f);
+		if (h < 2.2 || h > 3.4 || w < 0.45 || w > 1.3 || !staffOf((f.y0 + f.y1) / 2)) continue;
+		const hole = raw.fills.some((g) => g !== f && W(g) < 0.6 * w && H(g) < 0.6 * h && inside(g, f, 0));
+		if (!hole) continue;
+		syms.push({ s: w >= 0.8 ? "sharp" : "natural", x: f.x0, y: (f.y0 + f.y1) / 2, size, adv: f.x1 - f.x0, font: FONT });
+		f.used = true;
+		for (const g of raw.fills) if (g !== f && inside(g, f, 0)) g.used = true;
+	}
 	// silences : soupir (forme haute au milieu de la portée, sans hampe), demi-soupir, pause et demi-pause
 	for (const f of fills) {
 		if (f.used) continue;
@@ -155,13 +219,15 @@ export function shapeSymbols(raw, staves, sp) {
 		const h = H(f);
 		const cy = (f.y0 + f.y1) / 2;
 		const mid = (st.top + st.bot) / 2;
-		if (f.curved && w >= 0.6 && w <= 1.3 && h >= 2.2 && h <= 3.4 && Math.abs(cy - mid) < 1.2 * st.sp) {
-			syms.push({ s: "rest1", x: f.x0, y: cy, size, adv: f.x1 - f.x0, font: FONT });
+		if (f.curved && w >= 0.6 && w <= 1.7 && h >= 2.2 && h <= 3.4 && Math.abs(cy - mid) < 1.2 * st.sp) {
+			// quart de soupir : aussi haut qu'un soupir mais nettement plus large (ses deux crochets)
+			syms.push({ s: w / h >= 0.44 && !stemNear(f.x0, f.x1, cy) ? "rest16" : "rest1", x: f.x0, y: cy, size, adv: f.x1 - f.x0, font: FONT });
 			f.used = true;
 		} else if (f.curved && w >= 0.5 && w <= 1.3 && h >= 1.2 && h < 2.2 && Math.abs(cy - mid) < 1.5 * st.sp && !stemNear(f.x0, f.x1, cy)) {
 			syms.push({ s: "rest8", x: f.x0, y: cy, size, adv: f.x1 - f.x0, font: FONT });
 			f.used = true;
-		} else if (!f.curved && w >= 0.8 && w <= 1.6 && h >= 0.3 && h <= 0.7) {
+		} else if ((!f.curved || h < 0.5 * w) && w >= 0.8 && w <= 1.6 && h >= 0.3 && h <= 0.7 && !stemNear(f.x0, f.x1, cy)) {
+			// (un bout de ligature de double croche contre sa hampe n'est pas une demi-pause)
 			// pendue sous la 4e ligne : pause ; posée sur la 3e : demi-pause
 			const top = Math.abs(f.y0 - (st.top + st.sp)) < 0.25 * st.sp;
 			const onMid = Math.abs(f.y1 - mid) < 0.25 * st.sp;

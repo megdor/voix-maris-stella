@@ -9,7 +9,8 @@ import { familiesOf } from "./fonts.js";
 import { readPage, systemTrees } from "./read.js";
 
 /** Un coup d'œil : la page dessine-t-elle sa musique avec une police musicale connue ? */
-export async function looksVector(doc, OPS, maxPages = 2) {
+export async function looksVector(doc, OPS, maxPages = 5) {
+	// (5 pages : un recueil commence souvent par une couverture et un sommaire — Veillée, p. 4)
 	for (let p = 1; p <= Math.min(doc.numPages, maxPages); p++) {
 		const raw = await extractPage(await doc.getPage(p), OPS);
 		const fams = familiesOf(raw.glyphs);
@@ -29,7 +30,7 @@ export async function readVectorPdf(doc, OPS, { onProgress } = {}) {
 	const trees = [];
 	const pageStart = [];
 	const sysNum = [];
-	const ctx = { staff: [], time: null };
+	let ctx = { staff: [], time: null };
 	for (let p = 1; p <= doc.numPages; p++) {
 		onProgress?.(p, doc.numPages);
 		const raw = await extractPage(await doc.getPage(p), OPS);
@@ -48,6 +49,22 @@ export async function readVectorPdf(doc, OPS, { onProgress } = {}) {
 		});
 	}
 	if (!trees.length || report.notes < 4) return { ok: false, report };
+	// aucun chiffrage lu (dessiné en tracés, Hallelujah Nkateko) : on le déduit de la durée des mesures, puis
+	// on relit avec lui — sans chiffrage, ni silences de complément ni contrôle des durées
+	if (!ctx.time) {
+		const t = guessTime(trees);
+		if (t) {
+			ctx = { staff: [], time: t };
+			trees.length = 0;
+			// (page extraite à nouveau : la lecture marque les tracés qu'elle a utilisés)
+			for (let p = 1; p <= doc.numPages; p++) {
+				const page = readPage(await extractPage(await doc.getPage(p), OPS));
+				if (!page.systems.length) continue;
+				for (const st of systemTrees(page, ctx)) trees.push(st.tree);
+			}
+			report.timeGuessed = `${t.beats}/${t.type}`;
+		}
+	}
 	// lecture exacte : chaque portée est déjà lue telle qu'écrite, pas de partage des portées à deux voix
 	const root = joinTrees(trees, { spread: false });
 	// joinTrees marque chaque arbre d'un saut de page : ici un arbre est un système
@@ -145,4 +162,36 @@ function renumber(root, sysNum) {
 			m.attrs = attrs;
 		});
 	}
+}
+
+/** Chiffrage le plus probable d'après la durée la plus fréquente des mesures (hors première et dernière). */
+function guessTime(trees) {
+	const votes = new Map();
+	for (const tree of trees) {
+		for (const part of kids(tree, "part")) {
+			let div = 48;
+			const ms = kids(part, "measure");
+			ms.forEach((m) => {
+				for (const a of kids(m, "attributes")) if (kids(a, "divisions").length) div = num(a, "divisions");
+				let cur = 0;
+				let end = 0;
+				for (const el of m.children) {
+					if (el.tag === "backup") cur -= num(el, "duration");
+					else if (el.tag === "forward") cur += num(el, "duration");
+					else if (el.tag === "note" && !kids(el, "chord").length) {
+						cur += num(el, "duration");
+						end = Math.max(end, cur);
+					}
+				}
+				const q = Math.round((end / div) * 2) / 2;
+				if (q > 0) votes.set(q, (votes.get(q) ?? 0) + 1);
+			});
+		}
+	}
+	const best = [...votes.entries()].sort((a, b) => b[1] - a[1])[0];
+	if (!best) return null;
+	const q = best[0];
+	if (Number.isInteger(q) && q >= 2 && q <= 6) return { beats: q, type: 4 };
+	if (q === 1.5 || q === 2.5 || q === 3.5 || q === 4.5) return { beats: q * 2, type: 8 };
+	return null;
 }
